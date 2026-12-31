@@ -1,0 +1,7 @@
+*.exe
+*.pdb
+pet-*.png
+preview*.png
+/codexpop-*.png
+*.log
+*.zip
