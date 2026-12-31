@@ -18,6 +18,7 @@ using D=System.Collections.Generic.Dictionary<string,object>;
 using Shape=System.Windows.Shapes;
 
 class Pop {
+ // HarnessPop keeps the legacy IPC names, preferences and Run key for upgrades.
  static string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
  static string stopName=@"Local\CodexPop_Stop_v1";
  static string demoName=@"Local\CodexPop_Demo_v1";
@@ -1080,7 +1081,7 @@ class Pop {
    Canvas c=Art();c.Measure(new Size(1600,900));c.Arrange(new Rect(0,0,1600,900));
    var bitmap=new RenderTargetBitmap(800,450,48,48,PixelFormats.Pbgra32);bitmap.Render(c);
    var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(bitmap));
-   using(var f=File.Create("codexpop-"+source+".png"))enc.Save(f);
+   using(var f=File.Create("harnesspop-"+source+".png"))enc.Save(f);
   }
   return 0;
  }

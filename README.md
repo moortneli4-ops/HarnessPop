@@ -1,8 +1,8 @@
-# CodexPop
+# HarnessPop
 
-在等 AI 写完代码时，你可以放心切去剪视频、画图或者打音游。等回答结束，CodexPop 会在 Windows 主屏上弹出一张漫画风全屏卡片。看完点一下，提醒就收起来，下一次有新消息再出现。
+在等 AI 写完代码时，你可以放心切去剪视频、画图或者打音游。等回答结束，HarnessPop 会在 Windows 主屏上弹出一张漫画风全屏卡片。看完点一下，提醒就收起来，下一次有新消息再出现。
 
-![CodexPop 的 GPT 主题，展示两条模拟任务](docs/codexpop-gpt.png)
+![HarnessPop 的 GPT 主题，展示两条模拟任务](docs/harnesspop-gpt.png)
 
 ## 多个窗口，一次看完
 
@@ -17,7 +17,7 @@
 
 | DSH | Cursor | Antigravity |
 | --- | --- | --- |
-| ![DSH](docs/codexpop-dsh.png) | ![Cursor](docs/codexpop-cursor.png) | ![Antigravity](docs/codexpop-antigravity.png) |
+| ![DSH](docs/harnesspop-dsh.png) | ![Cursor](docs/harnesspop-cursor.png) | ![Antigravity](docs/harnesspop-antigravity.png) |
 
 截图来自程序内置的模拟任务。回答结束并不保证任务执行成功，额度刷新也以客户端实际读数为准。
 
@@ -27,23 +27,23 @@
 
 ```powershell
 .\build.cmd
-.\CodexPop.exe preview | Out-Null
+.\HarnessPop.exe preview | Out-Null
 ```
 
-第一条命令使用系统的 C# 编译器生成 `CodexPop.exe`。第二条命令只在当前目录生成四张 `codexpop-*.png` 预览图，使用虚构任务，无需登录或启动任何 AI 客户端。
+第一条命令使用系统的 C# 编译器生成 `HarnessPop.exe`。第二条命令只在当前目录生成四张 `harnesspop-*.png` 预览图，使用虚构任务，无需登录或启动任何 AI 客户端。
 
 ### 开启和关闭
 
 **开启会同时设置当前用户登录时自动启动。** 首次开启前，请把整个文件夹移到准备长期使用的位置。开启后会读取本机的会话记录，建议先阅读下方隐私说明。
 
 ```powershell
-.\CodexPop.exe on | Out-Null
+.\HarnessPop.exe on | Out-Null
 ```
 
 停止提醒并移除登录自启动项，运行以下命令。
 
 ```powershell
-.\CodexPop.exe off | Out-Null
+.\HarnessPop.exe off | Out-Null
 ```
 
 | 命令参数 | 行为 |
@@ -52,13 +52,13 @@
 | `saved` | 查询保存的开关，退出码 0 表示开启，2 表示关闭 |
 | `resume` | 按保存的开关启动，也是双击程序时的默认行为 |
 
-在 PowerShell 中执行 `.\CodexPop.exe status | Out-Null` 后，用 `$LASTEXITCODE` 查看退出码。开关命令返回 9 时，请检查当前用户的配置目录和注册表写入权限。卸载时先执行 `off`，再删除程序目录。可按需清理 `%LOCALAPPDATA%\CodexPop` 下的开关与额度提醒状态。
+在 PowerShell 中执行 `.\HarnessPop.exe status | Out-Null` 后，用 `$LASTEXITCODE` 查看退出码。开关命令返回 9 时，请检查当前用户的配置目录和注册表写入权限。卸载时先执行 `off`，再删除程序目录。可按需清理 `%LOCALAPPDATA%\CodexPop` 下的开关与额度提醒状态。
 
 ## 本地数据与隐私
 
 程序在本机轮询客户端记录，无需 API Key。启动时跳过已有的完成记录。支持的来源包括 Codex 的会话索引和日志、DSH 的压缩会话日志、Cursor 的项目记录和本地数据库，以及 Antigravity 的会话摘要和对话记录。客户端目录或记录格式变化可能导致漏报。
 
-**提醒可能显示会话标题、请求或回答片段。** 录屏、直播或共享桌面前建议先执行 `off`。本仓库不包含个人会话、账户信息或本机运行状态。登录启动项位于当前用户的 `Software\Microsoft\Windows\CurrentVersion\Run` 下，名称为 `CodexPop`。
+**提醒可能显示会话标题、请求或回答片段。** 录屏、直播或共享桌面前建议先执行 `off`。本仓库不包含个人会话、账户信息或本机运行状态。登录启动项位于当前用户的 `Software\Microsoft\Windows\CurrentVersion\Run` 下，名称为 `CodexPop`。为了兼容更名前的版本，状态目录和启动项沿用旧名称。升级前请先用旧程序执行 `off`，再用 `HarnessPop.exe on` 启用新版。
 
 ## 自定义形象
 
