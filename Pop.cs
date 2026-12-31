@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -35,6 +35,7 @@ class Pop {
  static List<OrbitMascot> orbiters=new List<OrbitMascot>();
  static DateTime animStart=DateTime.UtcNow;
  static string Val(D d,string k){return d!=null&&d.ContainsKey(k)?Convert.ToString(d[k]):"";}
+ static D Child(D d,string k){return d!=null&&d.ContainsKey(k)?d[k] as D:null;}
  static D Parse(string s){try{return json.Deserialize<D>(s);}catch{return null;}}
  static FileStream Open(string f){return File.Open(f,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);}
 
@@ -139,11 +140,40 @@ class Pop {
   return "使用额度已耗尽（具体窗口未明）";
  }
  static bool IsInterrupt(string[] row){return row.Length>=4&&row[3]=="interrupt";}
- static Dictionary<string,BitmapSource> errorMascots=new Dictionary<string,BitmapSource>();
- static BitmapSource MascotFor(string src,Theme th){
-  if(!cards.Any(x=>x[0]==src&&IsInterrupt(x)))return th.Mascot;
-  BitmapSource b;if(!errorMascots.TryGetValue(src,out b)){b=LoadAsset("pet-"+src+"-error.png");errorMascots[src]=b;}
-  return b??th.Mascot;
+ static string ModelFamily(string model){
+  string m=(model??"").ToLowerInvariant();
+  if(Regex.IsMatch(m,@"(^|[/:\-_.])(gpt|o[134])([/\-_.:]|$)"))return "gpt";
+  if(m.Contains("deepseek"))return "dsh1";
+  if(m.Contains("claude"))return "claude";
+  if(m.Contains("gemini"))return "gemini";
+  if(Regex.IsMatch(m,@"(^|[/:\-_.])glm([/\-_.:]|$)"))return "glm";
+  if(m.Contains("kimi")||m.Contains("moonshot"))return "kimi";
+  if(m.Contains("qwen"))return "qwen";
+  if(m.Contains("grok"))return "grok-witch";
+  return "";
+ }
+ static string CardModel(string[] row){return row.Length>=6?row[5]:"";}
+ static string ModelLabel(string family){
+  switch(family){case "gpt":return "GPT";case "dsh1":return "DeepSeek";case "claude":return "Claude";case "gemini":return "Gemini";case "glm":return "GLM";case "kimi":return "Kimi";case "qwen":return "Qwen";case "grok-witch":return "Grok";default:return "";}
+ }
+ static string MascotFamily(string[] row){
+  string f=ModelFamily(CardModel(row));if(f!="")return f;
+  switch(row[0]){case "dsh":return "dsh1";case "cursor":return "grok-witch";case "antigravity":return "gemini";default:return "gpt";}
+ }
+ static Dictionary<string,BitmapSource> mascotCache=new Dictionary<string,BitmapSource>();
+ static BitmapSource CachedAsset(string name){
+  BitmapSource b;if(!mascotCache.TryGetValue(name,out b)){b=LoadAsset(name);mascotCache[name]=b;}return b;
+ }
+ static BitmapSource MascotFor(string src,string family,Theme th){
+  bool error=cards.Any(x=>x[0]==src&&MascotFamily(x)==family&&IsInterrupt(x));
+  string suffix=error?"-error.png":".png";
+  var b=CachedAsset("pet-model-"+family+suffix);
+  if(b!=null)return b;
+  if(error){b=CachedAsset("pet-"+src+suffix);if(b!=null)return b;}
+  if(family=="gpt"){b=CachedAsset("pet-gpt"+suffix);if(b!=null)return b;}
+  if(family=="gemini"){b=CachedAsset("pet-antigravity"+suffix);if(b!=null)return b;}
+  if(family=="grok-witch"){b=CachedAsset("pet-cursor"+suffix);if(b!=null)return b;}
+  return CachedAsset("pet-model-"+family+".png")??th.Mascot;
  }
  static long quotaHandled=0;
  static string quotaInboxSeen="";
@@ -437,7 +467,7 @@ class Pop {
     }
     if(closed)return;
     if(startIdx>=0){
-     Action<string,string> ignore=(a,c)=>{};
+     Action<string,string,string> ignore=(a,c,m)=>{};
      for(int k=startIdx;k<lines.Length;k++)if(lines[k]!="")l.Feed(lines[k],ignore);
      for(int j=tailFrames.Count-1;j>=0;j--)foreach(string line in tailFrames[j])if(line!="")l.Feed(line,ignore);
      return;
@@ -463,12 +493,12 @@ class Pop {
    public long pos;
    public int depth=-1;
    public string id="",title="";
-   string task="";int turn=-1;string reply="";bool hasUser,ignored;
+   string task="";int turn=-1;string reply="",actualModel="",requestedModel="";bool hasUser,ignored;
    public bool Ignored(){return ignored;}
    public void Seed(string i,int d,string t){
     if(i!="")id=i;depth=d;if(t!="")title=t;if(d!=0)ignored=true;
    }
-   public void Feed(string line,Action<string,string> emit){
+   public void Feed(string line,Action<string,string,string> emit){
     if(ignored)return;
     var d=Parse(line);if(d==null)return;
     string type=Val(d,"type");
@@ -476,16 +506,22 @@ class Pop {
     if(type=="session/title"){var p=d["data"] as D;string t=Val(p,"title");if(t!="")title=t;return;}
     if(depth!=0)return;
     if(type=="turn/start"){
-     var p=d["data"] as D;turn=IntVal(p,"turn");task="";reply="";hasUser=false;return;
+     var p=d["data"] as D;turn=IntVal(p,"turn");task="";reply="";actualModel="";requestedModel="";hasUser=false;return;
     }
     if(type=="user/message"){
      var p=d["data"] as D;var src=p==null?null:p["source"] as D;
      if(Val(src,"kind")=="user"&&!hasUser){task=ContentText(p,true);hasUser=true;}
      return;
     }
-    if(type=="assistant/message"){
+    if(type=="request/context"){
+    var p=d["data"] as D;string model=Val(p,"model");if(model!="")requestedModel=model;return;
+   }
+   if(type=="request/header"){
+    var p=d["data"] as D;var h=Child(p,"header");var cfg=Child(h,"config");string model=Val(cfg,"model");if(model!="")requestedModel=model;return;
+   }
+   if(type=="assistant/message"){
      var p=d["data"] as D;var m=p==null?null:p["message"] as D;
-     string s=ContentText(m,false);if(s!="")reply=s;return;
+     string model=Val(Child(m,"source"),"model");if(model!="")actualModel=model;string s=ContentText(m,false);if(s!="")reply=s;return;
     }
     if(type=="turn/end"){
      var p=d["data"] as D;int t=IntVal(p,"turn");var reason=p==null?null:p["reason"] as D;string kind=Val(reason,"kind");
@@ -493,12 +529,12 @@ class Pop {
       string name=title;if(name=="")name="对话 "+Short(id,9);
       string body=task;if(body=="")body="本轮回答已结束";
       if(reply!=""&&(task==""||Clean(name).StartsWith(Short(task,14).TrimEnd('…'))))body=reply;
-      emit("DSH · "+name,body);
+      emit("DSH · "+name,body,actualModel!=""?actualModel:requestedModel);
      }
-     if(turn<0||t==turn){hasUser=false;task="";reply="";}
+     if(turn<0||t==turn){hasUser=false;task="";reply="";actualModel="";requestedModel="";}
     }
    }
-   public void Read(string file,Action<string,string> emit){
+   public void Read(string file,Action<string,string,string> emit){
     if(ignored)return;
     using(var fs=Open(file)){
      long end=fs.Length;if(end<=pos)return;
@@ -566,7 +602,7 @@ class Pop {
         continue;
        }
       }
-      l.Read(f,(title,task)=>Application.Current.Dispatcher.BeginInvoke(new Action(()=>Push(title,task))));
+      l.Read(f,(title,task,model)=>Application.Current.Dispatcher.BeginInvoke(new Action(()=>Push(title,task,model))));
      }catch(IOException){}catch(UnauthorizedAccessException){}
     }
    }catch(DllNotFoundException){dshZstdOk=false;}catch(BadImageFormatException){dshZstdOk=false;}catch(EntryPointNotFoundException){dshZstdOk=false;}
@@ -850,31 +886,31 @@ class Pop {
   if(src=="antigravity")return "反重力";
   return "GPT";
  }
- static string[] CardFromEmit(string title,string task){
+ static string[] CardFromEmit(string title,string task,string model=""){
   string src="gpt",name=title;
   if(title.StartsWith("GPT 中断 · "))return new[]{"gpt",title.Substring("GPT 中断 · ".Length),task,"interrupt"};
   if(title.StartsWith("DSH · ")){src="dsh";name=title.Substring("DSH · ".Length);}
   else if(title.StartsWith("GPT · ")){src="gpt";name=title.Substring("GPT · ".Length);}
   else if(title.StartsWith("Cursor · ")){src="cursor";name=title.Substring("Cursor · ".Length);}
   else if(title.StartsWith("反重力 · ")){src="antigravity";name=title.Substring("反重力 · ".Length);}
-  return new[]{src,name,task};
+  return model==""?new[]{src,name,task}:new[]{src,name,task,"","",model};
  }
- static void Push(string title,string task){
+ static void Push(string title,string task,string model=""){
   if(demoRunning)return;
-  cards.Insert(0,CardFromEmit(title,task));page=0;Show();
+  cards.Insert(0,CardFromEmit(title,task,model));page=0;Show();
  }
  static string PrimarySource(){
   foreach(string key in new[]{"gpt","dsh","cursor","antigravity"})
    foreach(var card in cards)if(card[0]==key)return key;
   return "gpt";
  }
- static Canvas MascotGroup(string src,Theme th,double d){
+ static Canvas MascotGroup(string src,string family,Theme th,double d){
   var g=new Canvas{Width=d,Height=d};
   double cx=d/2,cy=d/2;
   double off=d*.026;
   Put(g,new Shape.Ellipse{Width=d,Height=d,Fill=B(th.Ink),Opacity=.22},cx-d/2+off,cy-d/2+off*1.45);
   Put(g,new Shape.Ellipse{Width=d,Height=d,Fill=B(th.Sticker),Stroke=B(th.Ink),StrokeThickness=Math.Max(6,d*.026)},cx-d/2,cy-d/2);
-  var selectedMascot=MascotFor(src,th);
+  var selectedMascot=MascotFor(src,family,th);
   if(selectedMascot!=null){
    double box=d-20;double iw=selectedMascot.PixelWidth,ih=selectedMascot.PixelHeight;
    double sc=Math.Min(box/iw,box/ih),w=iw*sc,h=ih*sc;
@@ -882,8 +918,8 @@ class Pop {
   }else Label(g,SourceLabel(src),cx,cy,Math.Max(30,d/4.2),d-40,th.CardText,0,th.Ink);
   return g;
  }
- static void PutMascot(Canvas c,string src,Theme th,double cx,double cy,double d){
-  Put(c,MascotGroup(src,th,d),cx-d/2,cy-d/2);
+ static void PutMascot(Canvas c,string src,string family,Theme th,double cx,double cy,double d){
+  Put(c,MascotGroup(src,family,th,d),cx-d/2,cy-d/2);
  }
  static void OrbitPoint(double u,out double x,out double y){
   const double cx=800,cy=450,hw=655,hh=315,r=150;
@@ -919,17 +955,22 @@ class Pop {
   var present=new List<string>();
   foreach(string key in new[]{"gpt","dsh","cursor","antigravity"})if(counts.ContainsKey(key)&&counts[key]>0)present.Add(key);
   if(present.Count==0)present.Add("gpt");
-  int mascots=present.Count;
+  var slots=new List<string[]>();
+  foreach(string source in present){
+   foreach(string f in cards.Where(x=>x[0]==source).Select(MascotFamily).Distinct())slots.Add(new[]{source,f});
+  }
+  if(slots.Count==0)slots.Add(new[]{"gpt","gpt"});
+  int mascots=slots.Count;
   var th=GetTheme(present[0]);
   Canvas c=new Canvas{Width=1600,Height=900,Background=B(th.Bg),ClipToBounds=true};
   var bg=new Canvas{Width=1600,Height=900};
   var seq=new List<string>();
   foreach(string key in present){int n=counts.ContainsKey(key)?counts[key]:0;for(int k=0;k<n;k++)seq.Add(key);}
   if(seq.Count==0)seq.Add(present[0]);
-  int sectors=mascots==1?24:seq.Count*Math.Max(1,(int)Math.Ceiling(24.0/seq.Count));
+  int sectors=present.Count==1?24:seq.Count*Math.Max(1,(int)Math.Ceiling(24.0/seq.Count));
   double step=Math.PI*2/sectors;
   for(int j=0;j<sectors;j++){
-   string skey=mascots==1?present[0]:seq[j%seq.Count];
+   string skey=present.Count==1?present[0]:seq[j%seq.Count];
    var st=GetTheme(skey);
    var sec=new Shape.Polygon{Fill=B(st.Bg)};
    sec.Points.Add(new Point(800,430));
@@ -964,8 +1005,8 @@ class Pop {
   orbiters=new List<OrbitMascot>();
   if(mascots>=3){
    for(int i=0;i<mascots;i++){
-    double d=220;
-    var g=MascotGroup(present[i],GetTheme(present[i]),d);
+    double d=mascots<=4?220:Math.Max(110,220.0*4/mascots);
+    var g=MascotGroup(slots[i][0],slots[i][1],GetTheme(slots[i][0]),d);
     g.RenderTransformOrigin=new Point(.5,.5);
     var tilt=new RotateTransform(0);
     g.RenderTransform=tilt;
@@ -979,7 +1020,7 @@ class Pop {
   bool hasInterrupt=cards.Any(IsInterrupt);bool allInterrupt=hasInterrupt&&cards.All(IsInterrupt);
   string banner=allInterrupt?"回答中断！":(hasInterrupt?"任务状态提醒":(allQuota?(cards.All(x=>x[1].Contains("已刷新"))?"额度已刷新！":"刷新时间到！"):(hasQuota?"任务与额度提醒":"回答完成！")));
   string tag;
-  if(mascots==1)tag=SourceLabel(present[0])+"   /   "+cards.Count+((hasQuota||hasInterrupt)?" 条新提醒":" 条新回答");
+  if(present.Count==1)tag=SourceLabel(present[0])+"   /   "+cards.Count+((hasQuota||hasInterrupt)?" 条新提醒":" 条新回答");
   else{
    var parts=new List<string>();
    foreach(string key in present)parts.Add(SourceLabel(key)+" "+counts[key]);
@@ -999,7 +1040,7 @@ class Pop {
    double[][] spots;
    if(mascots==1)spots=new[]{new double[]{1400,182,352}};
    else spots=new[]{new double[]{170,180,300},new double[]{1430,180,300}};
-   for(int i=0;i<mascots;i++)PutMascot(c,present[i],GetTheme(present[i]),spots[i][0],spots[i][1],spots[i][2]);
+   for(int i=0;i<mascots;i++)PutMascot(c,slots[i][0],slots[i][1],GetTheme(slots[i][0]),spots[i][0],spots[i][1],spots[i][2]);
   }
   bool narrow=mascots>=3;
   int count=Math.Min(2,cards.Count-page*2);
@@ -1013,7 +1054,7 @@ class Pop {
    Box(c,cardX+10,y+12,cardW,h,ct.Ink,38,0,ct.Ink);Box(c,cardX,y,cardW,h,ct.CardBg,38,9,ct.Ink);
    Box(c,badgeX,y+20,130,66,i==0?ct.Badge1:ct.Badge2,25,5,ct.Ink);
    Label(c,IsInterrupt(row)?"中断":"#"+(cards.Count-page*2-i).ToString("00"),numX,y+53,37,105,ct.Ink,0,ct.Ink);
-   string srcTag=SourceLabel(row[0])+" · ";
+   string family=ModelFamily(CardModel(row));string srcTag=SourceLabel(row[0])+(family==""?"":" / "+ModelLabel(family))+" · ";
    Label(c,Short(srcTag+row[1],20),titleX,y+55,65,titleMax,ct.Ink,0,ct.Ink);
    string s=Short(row[2],count==1?32:21);
    if(count==1&&new StringInfo(s).LengthInTextElements>16){
@@ -1189,7 +1230,7 @@ class Pop {
 
    File.WriteAllBytes(tmp2,new byte[0]);
    var dshOut=new List<string[]>();
-   Action<string,string> dadd=(a,b)=>dshOut.Add(CardFromEmit(a,b));
+   Action<string,string,string> dadd=(a,b,m)=>dshOut.Add(CardFromEmit(a,b,m));
    string[] first={
     "{\"type\":\"session\",\"id\":\"test-dsh\",\"delegationDepth\":0}",
     "{\"type\":\"session/title\",\"seq\":1,\"data\":{\"title\":\"测试 DSH 标题\"}}",
@@ -1336,6 +1377,30 @@ class Pop {
    cards.Insert(0,new[]{"dsh","测试 DSH 标题","监听 DSH 完成"});
    cards.Insert(0,new[]{"dsh","轨道背景制作","检查 DSH 完成提醒"});
    save("preview-dsh.png");
+   // DSH real-model identity follows assistant source, not the launcher.
+   var mx=new DshLog();var mout=new List<string[]>();
+   Action<string,string,string> madd=(a,b,m)=>mout.Add(CardFromEmit(a,b,m));
+   mx.Feed("{\"type\":\"session\",\"id\":\"model-test\",\"delegationDepth\":0}",madd);
+   mx.Feed("{\"type\":\"turn/start\",\"data\":{\"turn\":1}}",madd);
+   mx.Feed("{\"type\":\"user/message\",\"data\":{\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"model\"}]}}",madd);
+   mx.Feed("{\"type\":\"request/context\",\"data\":{\"model\":\"deepseek-flash\"}}",madd);
+   mx.Feed("{\"type\":\"assistant/message\",\"data\":{\"message\":{\"source\":{\"model\":\"gpt-6.3-astra\"},\"content\":[{\"type\":\"text\",\"text\":\"OK\"}]}}}",madd);
+   mx.Feed("{\"type\":\"turn/end\",\"data\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"}}}",madd);
+   if(mout.Count!=1||mout[0][0]!="dsh"||MascotFamily(mout[0])!="gpt"||CardModel(mout[0])!="gpt-6.3-astra")return 40;
+   mx.Feed("{\"type\":\"turn/start\",\"data\":{\"turn\":2}}",madd);
+   mx.Feed("{\"type\":\"user/message\",\"data\":{\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"next\"}]}}",madd);
+   mx.Feed("{\"type\":\"assistant/message\",\"data\":{\"message\":{\"source\":{\"model\":\"gemini-4-neon\"},\"content\":[{\"type\":\"text\",\"text\":\"OK\"}]}}}",madd);
+   mx.Feed("{\"type\":\"turn/end\",\"data\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"}}}",madd);
+   if(mout.Count!=2||MascotFamily(mout[1])!="gemini")return 41;
+   mx.Feed("{\"type\":\"turn/start\",\"data\":{\"turn\":3}}",madd);
+   mx.Feed("{\"type\":\"user/message\",\"data\":{\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"next\"}]}}",madd);
+   mx.Feed("{\"type\":\"turn/end\",\"data\":{\"turn\":3,\"reason\":{\"kind\":\"completed\"}}}",madd);
+   if(mout.Count!=3||MascotFamily(mout[2])!="dsh1"||CardModel(mout[2])!="")return 42;
+   if(ModelFamily("claude-opus-5.5")!="claude"||ModelFamily("zai-org/GLM-5.3")!="glm"||ModelFamily("moonshot-v1")!="kimi"||ModelFamily("Qwen4-35B-A3B")!="qwen"||ModelFamily("grok-4")!="grok-witch"||ModelFamily("unknown")!="")return 43;
+   cards.Clear();page=0;cards.Add(mout[0]);save("preview-dsh-gpt.png");
+   cards.Add(mout[1]);save("preview-dsh-two-models.png");
+   cards.Add(mout[2]);save("preview-dsh-three-models.png");if(orbiters.Count!=3)return 44;
+   cards.Clear();page=0;
    cards.Clear();page=0;
    cards.Insert(0,new[]{"dsh","测试 DSH 标题","监听 DSH 完成"});
    cards.Insert(0,new[]{"dsh","轨道背景制作","检查 DSH 完成提醒"});

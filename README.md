@@ -65,3 +65,22 @@
 默认圆形徽章显示来源名称。你可以在程序旁放置自己有权使用的透明 PNG，例如 `pet-gpt.png`、`pet-dsh.png`、`pet-cursor.png`、`pet-antigravity.png`。中断表情在文件名末尾加 `-error`，例如 `pet-gpt-error.png`。更换后重新启动程序即可。
 
 项目随附 [Zstandard](https://github.com/facebook/zstd) 1.5.7 的 Windows x64 动态库，用于读取 DSH 压缩日志。请保留 [第三方许可](libzstd-LICENSE.txt)。
+
+### 用实际模型选择形象（DSH）
+
+DSH 提醒沿用原有蓝色背景和 DSH 来源标识，但立绘会根据本轮回答记录中的实际模型 ID 自动选择。若记录没有实际模型，则使用同轮请求记录；未知或无法匹配时沿用来源默认形象。GPT、DeepSeek、Claude、Gemini、GLM、Kimi、Qwen、Grok 均可识别。同一 Harness 的不同模型可以同时出现在合并提醒上，背景颜色仍由 Harness 分配。其他 Harness 在无法可靠识别实际模型时继续沿用原默认形象。
+
+可在程序旁放置对应的透明 PNG（未放置时仍兼容原有来源 PNG）：
+
+| 模型家族 | 文件名 |
+| --- | --- |
+| GPT | pet-model-gpt.png |
+| DeepSeek | pet-model-dsh1.png |
+| Claude | pet-model-claude.png |
+| Gemini | pet-model-gemini.png |
+| GLM | pet-model-glm.png |
+| Kimi | pet-model-kimi.png |
+| Qwen | pet-model-qwen.png |
+| Grok | pet-model-grok-witch.png |
+
+异常表情在扩展名前加 -error。图像必须由使用者自行提供，本仓库不分发本机桌宠立绘。模型识别完全在本地进行，不调用 API，也不上传日志。
